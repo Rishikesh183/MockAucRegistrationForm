@@ -167,7 +167,7 @@ begin
   return v_until;
 end $$;
 
--- Give the seat back (user closed the tab, or changed their mind).
+-- Give the seat back (e.g. from the admin page or a future "cancel" button).
 create or replace function public.release_spot(p_session uuid)
 returns void
 language plpgsql
@@ -183,6 +183,24 @@ begin
      and not s.is_taken;
   delete from spot_holds where session_id = p_session;
 end $$;
+
+-- Which seat is this session holding right now? Lets a refreshed tab pick its
+-- hold back up. Returns the original expiry: refreshing never adds time.
+create or replace function public.my_hold(p_session uuid)
+returns table (spot_id bigint, team_name text, spot_number int, expires_at timestamptz)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select s.id, s.team_name, s.spot_number, h.expires_at
+  from spot_holds h
+  join auction_spots s on s.id = h.spot_id
+  where h.session_id = p_session
+    and h.expires_at > now()
+    and not s.is_taken
+  limit 1
+$$;
 
 -- Shared input checks for the public form and the admin form.
 -- Inputs must already be trimmed. Raises INVALID_INPUT.
@@ -279,11 +297,13 @@ end $$;
 revoke all on function public._check_participant(text, text, text, text, text, text) from public, anon, authenticated;
 revoke all on function public.hold_spot(bigint, uuid) from public;
 revoke all on function public.release_spot(uuid) from public;
+revoke all on function public.my_hold(uuid) from public;
 revoke all on function public.confirm_booking(bigint, uuid, text, text, text, text, text, text) from public;
 
 grant execute on function public.server_time() to anon, authenticated;
 grant execute on function public.hold_spot(bigint, uuid) to anon, authenticated;
 grant execute on function public.release_spot(uuid) to anon, authenticated;
+grant execute on function public.my_hold(uuid) to anon, authenticated;
 grant execute on function public.confirm_booking(bigint, uuid, text, text, text, text, text, text) to anon, authenticated;
 
 -- ---------- Admin functions (server only) ------------------------------------

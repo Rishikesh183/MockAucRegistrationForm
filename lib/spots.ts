@@ -1,4 +1,3 @@
-import { getSupabaseUrl } from "./supabaseUrl";
 import { normalizeHandle, type ParticipantInput } from "./participant";
 import { supabase } from "./supabase";
 
@@ -30,11 +29,31 @@ function toBookingError(message: string | undefined): BookingError {
   return "UNKNOWN";
 }
 
-// One random id per page load. It identifies this browser tab's hold and is
-// never shown to other users, so nobody else can confirm or release it.
+// One random id per browser tab. It identifies this tab's hold and is never
+// shown to other users, so nobody else can confirm or release it. Kept in
+// sessionStorage so a refresh keeps the hold; closing the tab forgets it (the
+// seat then frees itself when its 5 minutes run out).
+const SESSION_KEY = "auction-session-id";
 let sessionId: string | null = null;
 
+function readStoredSession(): string | null {
+  try {
+    return sessionStorage.getItem(SESSION_KEY);
+  } catch {
+    return null; // storage blocked (e.g. strict privacy mode)
+  }
+}
+
+function storeSession(id: string): void {
+  try {
+    sessionStorage.setItem(SESSION_KEY, id);
+  } catch {
+    // fine: the hold just won't survive a refresh
+  }
+}
+
 export function getSessionId(): string {
+  if (!sessionId) sessionId = readStoredSession();
   if (!sessionId) {
     if (typeof crypto.randomUUID === "function") {
       sessionId = crypto.randomUUID();
@@ -46,6 +65,7 @@ export function getSessionId(): string {
       const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
       sessionId = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
     }
+    storeSession(sessionId);
   }
   return sessionId;
 }
@@ -85,23 +105,23 @@ export async function releaseHold(): Promise<void> {
   await supabase.rpc("release_spot", { p_session: getSessionId() });
 }
 
-// Used when the tab is closing: a keepalive request survives the page unloading,
-// a normal supabase-js call would be cancelled. If it still fails, the hold
-// simply expires after 5 minutes.
-export function releaseHoldOnExit(): void {
-  const url = getSupabaseUrl();
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return;
-  fetch(`${url}/rest/v1/rpc/release_spot`, {
-    method: "POST",
-    keepalive: true,
-    headers: {
-      "Content-Type": "application/json",
-      apikey: key,
-      Authorization: `Bearer ${key}`,
+// After a refresh: is this tab still holding a seat? Returns the original
+// expiry, so refreshing never buys extra time.
+export async function getMyHold(): Promise<{ spot: Spot; until: number } | null> {
+  const { data, error } = await supabase.rpc("my_hold", { p_session: getSessionId() });
+  const row = Array.isArray(data) ? data[0] : null;
+  if (error || !row) return null;
+  const until = new Date(row.expires_at as string).getTime();
+  return {
+    spot: {
+      id: Number(row.spot_id),
+      team_name: row.team_name,
+      spot_number: row.spot_number,
+      is_taken: false,
+      held_until: row.expires_at,
     },
-    body: JSON.stringify({ p_session: getSessionId() }),
-  }).catch(() => {});
+    until,
+  };
 }
 
 export async function confirmBooking(

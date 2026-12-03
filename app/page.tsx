@@ -8,8 +8,8 @@ import {
 import {
   BOOKING_ERROR_MESSAGES,
   confirmBooking,
+  getMyHold,
   holdSpot,
-  releaseHoldOnExit,
   serverNow,
   type Spot,
 } from "@/lib/spots";
@@ -56,13 +56,19 @@ export default function Home(): JSX.Element {
     return () => clearInterval(timer);
   }, [hold]);
 
-  // Closing or reloading the tab gives the seat back right away
-  // instead of blocking it for the rest of the 5 minutes.
+  // After a refresh, pick up the seat this tab was already holding,
+  // with its original countdown (refreshing does not reset the 5 minutes).
   useEffect(() => {
-    if (!hold) return;
-    window.addEventListener("pagehide", releaseHoldOnExit);
-    return () => window.removeEventListener("pagehide", releaseHoldOnExit);
-  }, [hold]);
+    let cancelled = false;
+    getMyHold().then((existing) => {
+      if (cancelled || !existing) return;
+      setHold((current) => current ?? existing);
+      setNow(serverNow());
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Hide a field's error as soon as the user edits that field.
   const clearError = (key: string) =>
