@@ -1,3 +1,4 @@
+import { getSupabaseUrl } from "./supabaseUrl";
 // SERVER ONLY. Password login for /admin, kept in a signed, httpOnly cookie.
 import { createHash, createHmac, timingSafeEqual } from "crypto";
 import { cookies } from "next/headers";
@@ -27,7 +28,7 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 export function isAdminConfigured(): boolean {
-  return signingKey() !== null && !!process.env.NEXT_PUBLIC_SUPABASE_URL;
+  return signingKey() !== null && !!getSupabaseUrl();
 }
 
 export function checkPassword(input: string): boolean {

@@ -31,7 +31,7 @@ $lines = foreach ($k in $keys) {
   } while (-not $value)
 
   if ($k.Name -eq "NEXT_PUBLIC_SUPABASE_URL") {
-    $value = $value.TrimEnd("/")
+    $value = ($value.TrimEnd("/") -replace "/(rest|auth|realtime|storage)/v[0-9]+$", "")
     if ($value -notmatch '^https://') {
       Write-Host "  Warning: URL should start with https://" -ForegroundColor Yellow
     }

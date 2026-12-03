@@ -3,9 +3,10 @@
 // (app/admin/**). The key has no NEXT_PUBLIC_ prefix, so Next.js never sends
 // it to the browser.
 import { createClient } from "@supabase/supabase-js";
+import { getSupabaseUrl } from "./supabaseUrl";
 
 export function getSupabaseAdmin() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const url = getSupabaseUrl();
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) {
     throw new Error(

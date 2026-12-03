@@ -1,3 +1,4 @@
+import { getSupabaseUrl } from "./supabaseUrl";
 import { normalizeHandle, type ParticipantInput } from "./participant";
 import { supabase } from "./supabase";
 
@@ -88,7 +89,7 @@ export async function releaseHold(): Promise<void> {
 // a normal supabase-js call would be cancelled. If it still fails, the hold
 // simply expires after 5 minutes.
 export function releaseHoldOnExit(): void {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const url = getSupabaseUrl();
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return;
   fetch(`${url}/rest/v1/rpc/release_spot`, {
