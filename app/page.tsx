@@ -1,23 +1,59 @@
 "use client"
 import VacancySelector from "@/components/vacancySelector";
-import { supabase } from "@/lib/supabase";
-import { JSX, useState } from "react";
+import {
+  BOOKING_ERROR_MESSAGES,
+  confirmBooking,
+  holdSpot,
+  releaseHoldOnExit,
+  serverNow,
+  type Spot,
+} from "@/lib/spots";
+import { JSX, useEffect, useState } from "react";
 
-export default function Home(): JSX.Element {
-  interface Spot {
-  id: number;
-  team_name: string;
-  spot_number: number;
-  is_taken: boolean;
+function formatRemaining(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
+export default function Home(): JSX.Element {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [selectedSpot, setSelectedSpot] = useState<Spot | null>(null);
+  // The spot this tab is holding, and when (server time, ms) the hold runs out.
+  const [hold, setHold] = useState<{ spot: Spot; until: number } | null>(null);
+  const [now, setNow] = useState(0);
 
+  // Countdown. When the 5 minutes are up the seat is free for others again,
+  // so drop it here too and ask the user to pick again.
+  useEffect(() => {
+    if (!hold) return;
+    const timer = setInterval(() => {
+      const t = serverNow();
+      if (t >= hold.until) {
+        setHold(null);
+        setErrors((prev) => ({
+          ...prev,
+          spot: "Your 5-minute hold expired. Please choose a spot again.",
+        }));
+      } else {
+        setNow(t);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [hold]);
+
+  // Closing or reloading the tab gives the seat back right away
+  // instead of blocking it for the rest of the 5 minutes.
+  useEffect(() => {
+    if (!hold) return;
+    window.addEventListener("pagehide", releaseHoldOnExit);
+    return () => window.removeEventListener("pagehide", releaseHoldOnExit);
+  }, [hold]);
 
   const validateForm = (): Record<string, string> => {
     const newErrors: Record<string, string> = {};
@@ -41,48 +77,65 @@ export default function Home(): JSX.Element {
     return newErrors;
   };
 
+  const handleSelect = async (spot: Spot): Promise<string | null> => {
+    const result = await holdSpot(spot.id);
+    if (!result.ok) return BOOKING_ERROR_MESSAGES[result.code];
+
+    setHold({ spot, until: result.until });
+    setNow(serverNow());
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next.spot;
+      delete next.form;
+      return next;
+    });
+    return null;
+  };
+
   const handleSubmit = async (): Promise<void> => {
-  const newErrors = validateForm();
-  if (!selectedSpot) newErrors.spot = "Please select an auction spot";
+    if (submitting) return;
 
-  if (Object.keys(newErrors).length !== 0) {
-    setErrors(newErrors);
-    return;
-  }
+    const newErrors = validateForm();
+    if (!hold) newErrors.spot = "Please select an auction spot";
 
-  // Attempt to lock the spot
-  const { data: updated } = await supabase
-    .from("auction_spots")
-    .update({ is_taken: true })
-    .eq("id", selectedSpot?.id)
-    .eq("is_taken", false)
-    .select();
+    if (Object.keys(newErrors).length !== 0 || !hold) {
+      setErrors(newErrors);
+      return;
+    }
 
-  if (!updated || updated.length === 0) {
-    alert("This spot was just taken. Please refresh and try again.");
-    return;
-  }
+    // Seat + participant are saved in one database transaction (confirm_booking),
+    // so a seat can never end up taken without a registration, or vice versa.
+    setSubmitting(true);
+    const result = await confirmBooking({
+      spotId: hold.spot.id,
+      name,
+      email,
+      phone: phoneNumber,
+    });
+    setSubmitting(false);
 
-  // Insert participant
-  await supabase.from("participants").insert({
-    name,
-    email,
-    phone: phoneNumber,
-    spot_id: selectedSpot?.id,
-  });
+    if (!result.ok) {
+      const message = BOOKING_ERROR_MESSAGES[result.code];
+      if (result.code === "SPOT_UNAVAILABLE") {
+        setHold(null);
+        setErrors({ spot: message });
+      } else {
+        setErrors({ form: message });
+      }
+      return;
+    }
 
-  setSubmitted(true);
-  setErrors({});
+    setHold(null);
+    setSubmitted(true);
+    setErrors({});
 
-  setTimeout(() => {
-    setName("");
-    setEmail("");
-    setPhoneNumber("");
-    setSelectedSpot(null);
-    setSubmitted(false);
-  }, 3000);
-};
-
+    setTimeout(() => {
+      setName("");
+      setEmail("");
+      setPhoneNumber("");
+      setSubmitted(false);
+    }, 3000);
+  };
 
   return (
     <div className="min-h-screen bg-linear-to-br from-blue-50 to-indigo-100 py-12 px-4 sm:px-6 lg:px-8">
@@ -189,11 +242,17 @@ export default function Home(): JSX.Element {
                   Select Auction Team <span className="text-red-500">*</span>
                 </label>
 
-                <VacancySelector onSelect={(spot) => setSelectedSpot(spot)} />
+                <VacancySelector
+                  selectedSpotId={hold?.spot.id ?? null}
+                  onSelect={handleSelect}
+                />
 
-                {selectedSpot && (
+                {hold && (
                   <p className="text-sm text-green-700 mt-1">
-                    Selected: {selectedSpot.team_name} - Spot {selectedSpot.spot_number}
+                    Selected: {hold.spot.team_name} - Spot {hold.spot.spot_number}
+                    <span className="ml-2 text-amber-700 font-medium">
+                      · held for {formatRemaining(hold.until - now)}
+                    </span>
                   </p>
                 )}
 
@@ -201,13 +260,18 @@ export default function Home(): JSX.Element {
                   <p className="text-red-500 text-xs mt-1">{errors.spot}</p>
                 )}
               </div>
+              {errors.form && (
+                <p className="text-red-500 text-sm text-center">{errors.form}</p>
+              )}
+
               {/* Submit Button */}
               <button
                 type="button"
                 onClick={handleSubmit}
-                className="w-full bg-linear-to-r from-blue-600 to-indigo-600 text-white font-semibold py-3 px-6 rounded-lg hover:from-blue-700 hover:to-indigo-700 transform hover:scale-105 transition-all duration-200 shadow-lg hover:shadow-xl"
+                disabled={submitting}
+                className="w-full disabled:opacity-60 disabled:cursor-wait bg-linear-to-r from-blue-600 to-indigo-600 text-white font-semibold py-3 px-6 rounded-lg hover:from-blue-700 hover:to-indigo-700 transform hover:scale-105 transition-all duration-200 shadow-lg hover:shadow-xl"
               >
-                Register Now
+                {submitting ? "Registering…" : "Register Now"}
               </button>
             </div>
           </div>
