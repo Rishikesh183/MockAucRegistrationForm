@@ -1,5 +1,6 @@
 import { isAdmin } from "@/lib/adminAuth";
 import { getSupabaseAdmin, type Participant } from "@/lib/supabaseAdmin";
+import { platformLabel } from "@/lib/participant";
 import type { Spot } from "@/lib/spots";
 
 // Quote every cell; prefix cells that start with = + - @ so Excel/Sheets
@@ -27,10 +28,19 @@ export async function GET() {
   const spots = new Map((spotsRes.data as Spot[]).map((s) => [s.id, s]));
   const rows = (participantsRes.data as Participant[]).map((p) => {
     const s = p.spot_id != null ? spots.get(p.spot_id) : undefined;
-    return [p.name, p.email, p.phone, s?.team_name ?? "", s?.spot_number ?? "", p.created_at ?? ""];
+    return [
+      p.name,
+      p.email,
+      p.phone,
+      platformLabel(p.platform ?? null, p.platform_other ?? null),
+      p.handle ?? "",
+      s?.team_name ?? "",
+      s?.spot_number ?? "",
+      p.created_at ?? "",
+    ];
   });
 
-  const csv = [["Name", "Email", "Phone", "Team", "Spot", "Registered at (UTC)"], ...rows]
+  const csv = [["Name", "Email", "Phone", "Came from", "Handle", "Team", "Spot", "Registered at (UTC)"], ...rows]
     .map((row) => row.map(csvCell).join(","))
     .join("\r\n");
 

@@ -1,6 +1,11 @@
 "use client"
 import VacancySelector from "@/components/vacancySelector";
 import {
+  PLATFORMS,
+  handleRequired,
+  validateParticipant,
+} from "@/lib/participant";
+import {
   BOOKING_ERROR_MESSAGES,
   confirmBooking,
   holdSpot,
@@ -21,6 +26,10 @@ export default function Home(): JSX.Element {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
+  const [platform, setPlatform] = useState("");
+  const [platformOther, setPlatformOther] = useState("");
+  const [handle, setHandle] = useState("");
+  const [agreed, setAgreed] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -55,25 +64,25 @@ export default function Home(): JSX.Element {
     return () => window.removeEventListener("pagehide", releaseHoldOnExit);
   }, [hold]);
 
+  // Hide a field's error as soon as the user edits that field.
+  const clearError = (key: string) =>
+    setErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+
   const validateForm = (): Record<string, string> => {
-    const newErrors: Record<string, string> = {};
-
-    if (!name.trim()) {
-      newErrors.name = "Name is required";
-    }
-
-    if (!email.trim()) {
-      newErrors.email = "Email is required";
-    } else if (!/\S+@\S+\.\S+/.test(email)) {
-      newErrors.email = "Email is invalid";
-    }
-
-    if (!phoneNumber.trim()) {
-      newErrors.number = "Phone number is required";
-    } else if (!/^\d{10}$/.test(phoneNumber)) {
-      newErrors.number = "Phone number must be 10 digits";
-    }
-
+    const newErrors = validateParticipant({
+      name,
+      email,
+      phone: phoneNumber,
+      platform,
+      platformOther,
+      handle,
+    });
+    if (!agreed) newErrors.terms = "Please confirm you agree to the terms";
     return newErrors;
   };
 
@@ -111,6 +120,9 @@ export default function Home(): JSX.Element {
       name,
       email,
       phone: phoneNumber,
+      platform,
+      platformOther,
+      handle,
     });
     setSubmitting(false);
 
@@ -133,6 +145,10 @@ export default function Home(): JSX.Element {
       setName("");
       setEmail("");
       setPhoneNumber("");
+      setPlatform("");
+      setPlatformOther("");
+      setHandle("");
+      setAgreed(false);
       setSubmitted(false);
     }, 3000);
   };
@@ -165,9 +181,17 @@ export default function Home(): JSX.Element {
                   <p className="text-sm text-amber-800 font-medium">
                     Important Note
                   </p>
-                  <p className="text-xs text-amber-700 mt-1">
-                    Register only if you are genuinely interested and available on time. Time pass registrations will result in exclusion from upcoming events.
-                  </p>
+                  <ul className="text-xs text-amber-700 mt-1 space-y-1 list-disc pl-4">
+                    <li>Play only if you are available.</li>
+                    <li>
+                      Auction date: <strong>6th or 13th December</strong> — the final date
+                      depends on when the auction list comes out.
+                    </li>
+                    <li>
+                      The auction will be <strong>streamed live on YouTube</strong>. Register
+                      only if you agree to these terms.
+                    </li>
+                  </ul>
                 </div>
               </div>
             </div>
@@ -190,7 +214,7 @@ export default function Home(): JSX.Element {
                   id="name"
                   type="text"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => { setName(e.target.value); clearError("name"); }}
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all outline-none"
                   placeholder="Enter your full name"
                 />
@@ -208,7 +232,7 @@ export default function Home(): JSX.Element {
                   id="email"
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => { setEmail(e.target.value); clearError("email"); }}
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all outline-none"
                   placeholder="your.email@example.com"
                 />
@@ -226,15 +250,94 @@ export default function Home(): JSX.Element {
                   id="phone"
                   type="tel"
                   value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  onChange={(e) => { setPhoneNumber(e.target.value); clearError("phone"); }}
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all outline-none"
                   placeholder="10-digit phone number"
                 />
-                {errors.number && (
-                  <p className="text-red-500 text-xs mt-1">{errors.number}</p>
+                {errors.phone && (
+                  <p className="text-red-500 text-xs mt-1">{errors.phone}</p>
                 )}
                 <p className="text-xs text-gray-500 mt-1">Format: 10 digits without spaces</p>
               </div>
+
+              {/* Platform */}
+              <fieldset>
+                <legend className="block text-sm font-medium text-gray-700 mb-2">
+                  Which platform did you come from? <span className="text-red-500">*</span>
+                </legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {PLATFORMS.map((p) => (
+                    <label
+                      key={p}
+                      className={`flex items-center gap-2 px-3 py-2 border rounded-lg cursor-pointer text-sm transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500 ${
+                        platform === p ? "border-blue-500 bg-blue-50" : "border-gray-300"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="platform"
+                        value={p}
+                        checked={platform === p}
+                        onChange={() => { setPlatform(p); clearError("platform"); clearError("handle"); }}
+                        className="accent-blue-600"
+                      />
+                      {p}
+                    </label>
+                  ))}
+                </div>
+                {errors.platform && (
+                  <p className="text-red-500 text-xs mt-1">{errors.platform}</p>
+                )}
+              </fieldset>
+
+              {platform === "Other" && (
+                <div>
+                  <label htmlFor="platform-other" className="block text-sm font-medium text-gray-700 mb-2">
+                    Please mention the platform <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id="platform-other"
+                    type="text"
+                    maxLength={50}
+                    value={platformOther}
+                    onChange={(e) => { setPlatformOther(e.target.value); clearError("platformOther"); }}
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all outline-none"
+                    placeholder="e.g. Reddit, Discord, a friend"
+                  />
+                  {errors.platformOther && (
+                    <p className="text-red-500 text-xs mt-1">{errors.platformOther}</p>
+                  )}
+                </div>
+              )}
+
+              {/* Handle */}
+              {platform && (
+                <div>
+                  <label htmlFor="handle" className="block text-sm font-medium text-gray-700 mb-2">
+                    Your {platform === "Other" ? "" : `${platform} `}handle{" "}
+                    {handleRequired(platform) ? (
+                      <span className="text-red-500">*</span>
+                    ) : (
+                      <span className="text-gray-400 font-normal">(optional)</span>
+                    )}
+                  </label>
+                  <input
+                    id="handle"
+                    type="text"
+                    maxLength={100}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    value={handle}
+                    onChange={(e) => { setHandle(e.target.value); clearError("handle"); }}
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all outline-none"
+                    placeholder="@yourhandle"
+                  />
+                  {errors.handle && (
+                    <p className="text-red-500 text-xs mt-1">{errors.handle}</p>
+                  )}
+                </div>
+              )}
 
               {/* Vacancy Selector */}
               <div className="mb-6">
@@ -260,6 +363,25 @@ export default function Home(): JSX.Element {
                   <p className="text-red-500 text-xs mt-1">{errors.spot}</p>
                 )}
               </div>
+              {/* Terms */}
+              <div>
+                <label className="flex items-start gap-3 text-sm text-gray-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={agreed}
+                    onChange={(e) => { setAgreed(e.target.checked); clearError("terms"); }}
+                    className="mt-0.5 h-4 w-4 accent-blue-600"
+                  />
+                  <span>
+                    I&apos;m available on 6th or 13th December and I agree to the auction being
+                    streamed live on YouTube. <span className="text-red-500">*</span>
+                  </span>
+                </label>
+                {errors.terms && (
+                  <p className="text-red-500 text-xs mt-1">{errors.terms}</p>
+                )}
+              </div>
+
               {errors.form && (
                 <p className="text-red-500 text-sm text-center">{errors.form}</p>
               )}

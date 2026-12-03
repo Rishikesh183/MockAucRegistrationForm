@@ -24,4 +24,7 @@ export interface Participant {
   phone: string;
   spot_id: number | null;
   created_at?: string | null;
+  platform?: string | null;
+  platform_other?: string | null;
+  handle?: string | null;
 }

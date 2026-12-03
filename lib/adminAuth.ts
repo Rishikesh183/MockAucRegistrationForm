@@ -66,8 +66,3 @@ export async function isAdmin(): Promise<boolean> {
   if (!safeEqual(signature, sign(expires, key))) return false;
   return Number(expires) > Date.now() / 1000;
 }
-
-/** Throws unless the request comes from a logged-in admin. Use in every server action. */
-export async function requireAdmin(): Promise<void> {
-  if (!(await isAdmin())) throw new Error("Unauthorized");
-}

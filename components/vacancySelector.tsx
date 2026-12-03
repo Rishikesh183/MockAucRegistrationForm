@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { isHeld, serverNow, syncServerClock, type Spot } from "../lib/spots";
 
@@ -16,6 +16,15 @@ const TEAM_COLORS: Record<string, string> = {
   LSG: "bg-teal-100 border-teal-400",
 };
 
+async function fetchSpots(): Promise<Spot[] | null> {
+  const { data, error } = await supabase.from("auction_spots").select("*").order("id");
+  if (error || !data) {
+    console.error("Loading seats failed:", error);
+    return null;
+  }
+  return data as Spot[];
+}
+
 interface Props {
   selectedSpotId: number | null;
   /** Tries to hold the spot. Resolves to an error message, or null on success. */
@@ -28,15 +37,28 @@ export default function VacancySelector({ selectedSpotId, onSelect }: Props) {
   const [now, setNow] = useState(() => serverNow());
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
+  // True while the Realtime stream is connected. When it isn't (blocked network,
+  // Realtime hiccup), the picker falls back to re-fetching every few seconds.
+  const [live, setLive] = useState(false);
 
-  // Initial load + live updates. Loading after SUBSCRIBED (and again after any
-  // reconnect) means no change can slip through between the fetch and the stream.
+  const applySpots = useCallback((data: Spot[] | null) => {
+    if (!data) {
+      setLoadState((prev) => (prev === "ready" ? prev : "error"));
+      return;
+    }
+    setSpots(data);
+    setLoadState("ready");
+  }, []);
+
+  const load = useCallback(() => {
+    fetchSpots().then(applySpots);
+  }, [applySpots]);
+
+  // Load right away, then keep in sync through Realtime. Loading again on
+  // SUBSCRIBED (and after any reconnect) catches changes made in between.
   useEffect(() => {
-    const load = async () => {
-      const { data } = await supabase.from("auction_spots").select("*").order("id");
-      if (data) setSpots(data as Spot[]);
-    };
-
+    fetchSpots().then(applySpots);
     syncServerClock();
 
     const channel = supabase
@@ -60,14 +82,27 @@ export default function VacancySelector({ selectedSpotId, onSelect }: Props) {
           });
         }
       )
-      .subscribe((status) => {
-        if (status === "SUBSCRIBED") load();
+      .subscribe((status, err) => {
+        if (status === "SUBSCRIBED") {
+          setLive(true);
+          load();
+        } else {
+          if (err) console.warn("Realtime:", status, err);
+          setLive(false);
+        }
       });
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [load, applySpots]);
+
+  // Fallback while Realtime is down: poll while the picker is open.
+  useEffect(() => {
+    if (!open || live) return;
+    const timer = setInterval(load, 10_000);
+    return () => clearInterval(timer);
+  }, [open, live, load]);
 
   // Holds expire on the clock, not on a database event, so re-render every
   // second while the picker is open to free seats whose 5 minutes are up.
@@ -101,6 +136,7 @@ export default function VacancySelector({ selectedSpotId, onSelect }: Props) {
           setNow(serverNow());
           setMessage(null);
           setOpen(true);
+          load();
         }}
         className="px-4 py-2 bg-blue-600 text-white rounded-lg shadow hover:bg-blue-700 transition font-semibold"
       >
@@ -116,7 +152,9 @@ export default function VacancySelector({ selectedSpotId, onSelect }: Props) {
                 Select Your Auction Team Spot
               </h2>
               <p className="text-gray-500 text-center text-sm mt-1">
-                {availableCount} of {spots.length} spots available · live
+                {spots.length > 0
+                  ? `${availableCount} of ${spots.length} spots available · ${live ? "live" : "refreshing every 10s"}`
+                  : " "}
               </p>
               <p className="text-gray-400 text-center text-xs mt-1">
                 Your pick is held for 5 minutes while you finish the form
@@ -140,6 +178,30 @@ export default function VacancySelector({ selectedSpotId, onSelect }: Props) {
               <p className="mb-4 text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg p-2 text-center">
                 {message}
               </p>
+            )}
+
+            {spots.length === 0 && (
+              <div className="py-8 text-center text-sm text-gray-500">
+                {loadState === "error" ? (
+                  <>
+                    <p className="mb-3">Couldn&apos;t load the seats. Check your connection.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoadState("loading");
+                        load();
+                      }}
+                      className="px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold"
+                    >
+                      Try again
+                    </button>
+                  </>
+                ) : loadState === "loading" ? (
+                  "Loading seats…"
+                ) : (
+                  "No seats have been set up yet."
+                )}
+              </div>
             )}
 
             {/* Spots Grid */}

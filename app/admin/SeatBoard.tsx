@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { addParticipant, cancelBooking, releaseHold, type AddParticipantState } from "./actions";
 import { ConfirmButton } from "./AdminClient";
+import { PLATFORMS, handleRequired } from "@/lib/participant";
 
 // Everything here is computed on the server (page.tsx), so this component
 // never needs the clock or the database itself.
@@ -16,6 +17,11 @@ export interface BoardSeat {
     name: string;
     email: string;
     phone: string;
+    /** e.g. "Instagram" or "Other (Reddit)" */
+    platform: string;
+    handle: string | null;
+    /** Profile link for X / Instagram handles, when one can be built safely. */
+    handleUrl: string | null;
     registeredAt: string;
   } | null;
 }
@@ -115,9 +121,20 @@ function AddParticipantDialog({
     {
       ok: false,
       error: null,
-      values: { name: "", email: "", phone: "", spotId: defaultSpotId ? String(defaultSpotId) : "" },
+      values: {
+        spotId: defaultSpotId ? String(defaultSpotId) : "",
+        name: "",
+        email: "",
+        phone: "",
+        platform: "",
+        platformOther: "",
+        handle: "",
+      },
     }
   );
+  // Controlled so the "Other" and handle fields can react to it (and so it
+  // survives React's automatic form reset after each submit).
+  const [platform, setPlatform] = useState(state.values.platform);
 
   useEffect(() => {
     if (state.ok) formRef.current?.closest("dialog")?.close();
@@ -218,6 +235,69 @@ function AddParticipantDialog({
             </p>
           </div>
 
+          <div>
+            <label htmlFor="add-platform" className="block text-sm font-medium text-gray-700 mb-1">
+              Came from <span className="text-red-500">*</span>
+            </label>
+            <select
+              id="add-platform"
+              name="platform"
+              required
+              value={platform}
+              onChange={(e) => setPlatform(e.target.value)}
+              className={inputClass}
+            >
+              <option value="" disabled>
+                Choose a platform
+              </option>
+              {PLATFORMS.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {platform === "Other" && (
+            <div>
+              <label htmlFor="add-platform-other" className="block text-sm font-medium text-gray-700 mb-1">
+                Which platform? <span className="text-red-500">*</span>
+              </label>
+              <input
+                id="add-platform-other"
+                name="platformOther"
+                required
+                maxLength={50}
+                autoComplete="off"
+                defaultValue={state.values.platformOther}
+                className={inputClass}
+              />
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="add-handle" className="block text-sm font-medium text-gray-700 mb-1">
+              Handle{" "}
+              {handleRequired(platform) ? (
+                <span className="text-red-500">*</span>
+              ) : (
+                <span className="text-gray-400 font-normal">(optional)</span>
+              )}
+            </label>
+            <input
+              id="add-handle"
+              name="handle"
+              required={handleRequired(platform)}
+              maxLength={100}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="@handle"
+              defaultValue={state.values.handle}
+              className={inputClass}
+            />
+          </div>
+
           {state.error && (
             <p role="alert" className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg p-2">
               {state.error}
@@ -287,6 +367,22 @@ function DetailsDialog({ seat, onClose }: { seat: BoardSeat; onClose: () => void
             <a href={`tel:${p.phone}`} className="text-blue-700 underline">
               {p.phone}
             </a>
+          </dd>
+          <dt className="text-gray-500">Came from</dt>
+          <dd className="text-gray-700">{p.platform}</dd>
+          <dt className="text-gray-500">Handle</dt>
+          <dd className="text-gray-700 break-all">
+            {p.handle ? (
+              p.handleUrl ? (
+                <a href={p.handleUrl} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">
+                  @{p.handle}
+                </a>
+              ) : (
+                `@${p.handle}`
+              )
+            ) : (
+              "—"
+            )}
           </dd>
           <dt className="text-gray-500">Registered</dt>
           <dd className="text-gray-700">{p.registeredAt}</dd>

@@ -41,6 +41,13 @@ create table if not exists public.participants (
 alter table public.participants
   add column if not exists created_at timestamptz not null default now();
 
+-- Where the participant came from (X, Instagram, WhatsApp or Other + name)
+-- and their handle on it.
+alter table public.participants
+  add column if not exists platform       text,
+  add column if not exists platform_other text,
+  add column if not exists handle         text;
+
 -- One participant per seat, enforced by the database itself.
 create unique index if not exists participants_spot_id_key
   on public.participants (spot_id);
@@ -177,14 +184,47 @@ begin
   delete from spot_holds where session_id = p_session;
 end $$;
 
+-- Shared input checks for the public form and the admin form.
+-- Inputs must already be trimmed. Raises INVALID_INPUT.
+create or replace function public._check_participant(
+  p_name           text,
+  p_email          text,
+  p_phone          text,
+  p_platform       text,
+  p_platform_other text,
+  p_handle         text
+)
+returns void
+language plpgsql
+immutable
+as $$
+begin
+  if p_name = '' or length(p_name) > 100
+     or p_email !~ '^\S+@\S+\.\S+$' or length(p_email) > 254
+     or p_phone !~ '^\d{10}$'
+     or p_platform is null or p_platform not in ('X', 'Instagram', 'WhatsApp', 'Other')
+     or (p_platform = 'Other' and (p_platform_other = '' or length(p_platform_other) > 50))
+     -- A handle is needed everywhere except WhatsApp (the phone number covers that).
+     or (p_platform <> 'WhatsApp' and p_handle = '')
+     or length(p_handle) > 100 then
+    raise exception 'INVALID_INPUT';
+  end if;
+end $$;
+
+-- Old 5-argument version (before the platform fields existed).
+drop function if exists public.confirm_booking(bigint, uuid, text, text, text);
+
 -- Book the seat and save the participant in ONE transaction.
 -- Either both happen or neither does: no "seat taken but no participant" rows.
 create or replace function public.confirm_booking(
-  p_spot_id bigint,
-  p_session uuid,
-  p_name    text,
-  p_email   text,
-  p_phone   text
+  p_spot_id        bigint,
+  p_session        uuid,
+  p_name           text,
+  p_email          text,
+  p_phone          text,
+  p_platform       text,
+  p_platform_other text,
+  p_handle         text
 )
 returns void
 language plpgsql
@@ -192,17 +232,16 @@ security definer
 set search_path = public
 as $$
 declare
-  v_spot  auction_spots%rowtype;
-  v_name  text := trim(coalesce(p_name, ''));
-  v_email text := lower(trim(coalesce(p_email, '')));
-  v_phone text := trim(coalesce(p_phone, ''));
+  v_spot     auction_spots%rowtype;
+  v_name     text := trim(coalesce(p_name, ''));
+  v_email    text := lower(trim(coalesce(p_email, '')));
+  v_phone    text := trim(coalesce(p_phone, ''));
+  v_platform text := trim(coalesce(p_platform, ''));
+  v_other    text := trim(coalesce(p_platform_other, ''));
+  v_handle   text := regexp_replace(trim(coalesce(p_handle, '')), '^@+', '');
 begin
   -- Never trust the browser's validation.
-  if v_name = '' or length(v_name) > 100
-     or v_email !~ '^\S+@\S+\.\S+$' or length(v_email) > 254
-     or v_phone !~ '^\d{10}$' then
-    raise exception 'INVALID_INPUT';
-  end if;
+  perform _check_participant(v_name, v_email, v_phone, v_platform, v_other, v_handle);
 
   -- One seat per person. The advisory lock stops the same email
   -- from booking two seats in parallel tabs.
@@ -229,18 +268,23 @@ begin
   update auction_spots set is_taken = true, held_until = null where id = p_spot_id;
   delete from spot_holds where spot_id = p_spot_id or session_id = p_session;
 
-  insert into participants (name, email, phone, spot_id)
-  values (v_name, v_email, v_phone, p_spot_id);
+  insert into participants (name, email, phone, spot_id, platform, platform_other, handle)
+  values (
+    v_name, v_email, v_phone, p_spot_id, v_platform,
+    case when v_platform = 'Other' then v_other end,
+    nullif(v_handle, '')
+  );
 end $$;
 
+revoke all on function public._check_participant(text, text, text, text, text, text) from public, anon, authenticated;
 revoke all on function public.hold_spot(bigint, uuid) from public;
 revoke all on function public.release_spot(uuid) from public;
-revoke all on function public.confirm_booking(bigint, uuid, text, text, text) from public;
+revoke all on function public.confirm_booking(bigint, uuid, text, text, text, text, text, text) from public;
 
 grant execute on function public.server_time() to anon, authenticated;
 grant execute on function public.hold_spot(bigint, uuid) to anon, authenticated;
 grant execute on function public.release_spot(uuid) to anon, authenticated;
-grant execute on function public.confirm_booking(bigint, uuid, text, text, text) to anon, authenticated;
+grant execute on function public.confirm_booking(bigint, uuid, text, text, text, text, text, text) to anon, authenticated;
 
 -- ---------- Admin functions (server only) ------------------------------------
 -- Called by the /admin page from the Next.js server with the service_role key.
@@ -271,13 +315,19 @@ begin
   update auction_spots set held_until = null where id = p_spot_id and not is_taken;
 end $$;
 
+-- Old 4-argument version (before the platform fields existed).
+drop function if exists public.admin_add_participant(bigint, text, text, text);
+
 -- Admin registers someone on a free seat (same rules as the public form,
 -- but no hold needed). Refuses seats someone is holding right now.
 create or replace function public.admin_add_participant(
-  p_spot_id bigint,
-  p_name    text,
-  p_email   text,
-  p_phone   text
+  p_spot_id        bigint,
+  p_name           text,
+  p_email          text,
+  p_phone          text,
+  p_platform       text,
+  p_platform_other text,
+  p_handle         text
 )
 returns void
 language plpgsql
@@ -285,16 +335,15 @@ security definer
 set search_path = public
 as $$
 declare
-  v_spot  auction_spots%rowtype;
-  v_name  text := trim(coalesce(p_name, ''));
-  v_email text := lower(trim(coalesce(p_email, '')));
-  v_phone text := trim(coalesce(p_phone, ''));
+  v_spot     auction_spots%rowtype;
+  v_name     text := trim(coalesce(p_name, ''));
+  v_email    text := lower(trim(coalesce(p_email, '')));
+  v_phone    text := trim(coalesce(p_phone, ''));
+  v_platform text := trim(coalesce(p_platform, ''));
+  v_other    text := trim(coalesce(p_platform_other, ''));
+  v_handle   text := regexp_replace(trim(coalesce(p_handle, '')), '^@+', '');
 begin
-  if v_name = '' or length(v_name) > 100
-     or v_email !~ '^\S+@\S+\.\S+$' or length(v_email) > 254
-     or v_phone !~ '^\d{10}$' then
-    raise exception 'INVALID_INPUT';
-  end if;
+  perform _check_participant(v_name, v_email, v_phone, v_platform, v_other, v_handle);
 
   perform pg_advisory_xact_lock(hashtext(v_email));
   if exists (
@@ -315,8 +364,12 @@ begin
   update auction_spots set is_taken = true, held_until = null where id = p_spot_id;
   delete from spot_holds where spot_id = p_spot_id;
 
-  insert into participants (name, email, phone, spot_id)
-  values (v_name, v_email, v_phone, p_spot_id);
+  insert into participants (name, email, phone, spot_id, platform, platform_other, handle)
+  values (
+    v_name, v_email, v_phone, p_spot_id, v_platform,
+    case when v_platform = 'Other' then v_other end,
+    nullif(v_handle, '')
+  );
 end $$;
 
 -- Wipe all registrations and holds (start of a new event).
@@ -335,12 +388,12 @@ end $$;
 revoke all on function public.admin_cancel_booking(bigint) from public, anon, authenticated;
 revoke all on function public.admin_release_hold(bigint)   from public, anon, authenticated;
 revoke all on function public.admin_reset_all()            from public, anon, authenticated;
-revoke all on function public.admin_add_participant(bigint, text, text, text) from public, anon, authenticated;
+revoke all on function public.admin_add_participant(bigint, text, text, text, text, text, text) from public, anon, authenticated;
 
 grant execute on function public.admin_cancel_booking(bigint) to service_role;
 grant execute on function public.admin_release_hold(bigint)   to service_role;
 grant execute on function public.admin_reset_all()            to service_role;
-grant execute on function public.admin_add_participant(bigint, text, text, text) to service_role;
+grant execute on function public.admin_add_participant(bigint, text, text, text, text, text, text) to service_role;
 
 -- ---------- Optional: sweep expired holds every minute -----------------------
 -- Not required: browsers already treat an expired held_until as free, and

@@ -1,3 +1,4 @@
+import { normalizeHandle, type ParticipantInput } from "./participant";
 import { supabase } from "./supabase";
 
 export interface Spot {
@@ -17,7 +18,7 @@ export type BookingError =
 export const BOOKING_ERROR_MESSAGES: Record<BookingError, string> = {
   SPOT_UNAVAILABLE: "Someone else just grabbed this spot. Please pick another one.",
   ALREADY_REGISTERED: "This email or phone number is already registered.",
-  INVALID_INPUT: "Please check your name, email and phone number.",
+  INVALID_INPUT: "Please check your details (name, email, phone, platform and handle).",
   UNKNOWN: "Something went wrong. Please try again.",
 };
 
@@ -102,18 +103,18 @@ export function releaseHoldOnExit(): void {
   }).catch(() => {});
 }
 
-export async function confirmBooking(input: {
-  spotId: number;
-  name: string;
-  email: string;
-  phone: string;
-}): Promise<{ ok: true } | { ok: false; code: BookingError }> {
+export async function confirmBooking(
+  input: ParticipantInput & { spotId: number }
+): Promise<{ ok: true } | { ok: false; code: BookingError }> {
   const { error } = await supabase.rpc("confirm_booking", {
     p_spot_id: input.spotId,
     p_session: getSessionId(),
     p_name: input.name,
     p_email: input.email,
     p_phone: input.phone,
+    p_platform: input.platform,
+    p_platform_other: input.platform === "Other" ? input.platformOther : null,
+    p_handle: normalizeHandle(input.handle),
   });
   if (error) return { ok: false, code: toBookingError(error.message) };
   return { ok: true };

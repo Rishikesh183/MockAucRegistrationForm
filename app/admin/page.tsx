@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { isAdmin, isAdminConfigured } from "@/lib/adminAuth";
 import { getSupabaseAdmin, type Participant } from "@/lib/supabaseAdmin";
 import type { Spot } from "@/lib/spots";
+import { handleUrl, platformLabel } from "@/lib/participant";
 import { cancelBooking, login, logout, resetAll } from "./actions";
 import { ConfirmButton, LiveRefresh } from "./AdminClient";
 import { AddParticipantButton, SeatBoard, type BoardTeam } from "./SeatBoard";
@@ -38,9 +39,13 @@ async function loadData() {
     db.from("auction_spots").select("*").order("id"),
     db.from("participants").select("*").order("created_at", { ascending: true }),
   ]);
-  if (spotsRes.error) throw new Error(spotsRes.error.message);
-  if (participantsRes.error) throw new Error(participantsRes.error.message);
+  const failed = spotsRes.error ?? participantsRes.error;
+  if (failed) {
+    console.error("[admin] loading data failed:", failed);
+    return { error: failed.message };
+  }
   return {
+    error: null,
     spots: (spotsRes.data ?? []) as Spot[],
     participants: (participantsRes.data ?? []) as Participant[],
     now: Date.now(),
@@ -50,7 +55,7 @@ async function loadData() {
 export default async function AdminPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; notice?: string }>;
 }) {
   if (!isAdminConfigured()) {
     return (
@@ -102,7 +107,36 @@ export default async function AdminPage({
     );
   }
 
-  const { spots, participants, now } = await loadData();
+  const { notice } = await searchParams;
+  const data = await loadData();
+  if (data.error !== null) {
+    return (
+      <Shell>
+        <div className="bg-white rounded-2xl shadow-xl p-8">
+          <h1 className="text-xl font-bold text-red-700 mb-2">Couldn&apos;t load data</h1>
+          <p className="text-sm text-gray-600 mb-3">Supabase returned:</p>
+          <pre className="text-xs bg-gray-100 rounded p-3 whitespace-pre-wrap break-all mb-4">
+            {data.error}
+          </pre>
+          <p className="text-sm text-gray-600 mb-4">
+            Usually this means supabase/schema.sql hasn&apos;t been run (or re-run after an
+            update), or SUPABASE_SERVICE_ROLE_KEY is wrong.
+          </p>
+          <div className="flex gap-2">
+            <a href="/admin" className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold">
+              Retry
+            </a>
+            <form action={logout}>
+              <button type="submit" className="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-semibold">
+                Log out
+              </button>
+            </form>
+          </div>
+        </div>
+      </Shell>
+    );
+  }
+  const { spots, participants, now } = data;
 
   const participantBySpot = new Map<number, Participant>();
   for (const p of participants) if (p.spot_id != null) participantBySpot.set(p.spot_id, p);
@@ -126,7 +160,15 @@ export default async function AdminPage({
       status: s.is_taken ? "booked" : isHeld ? "held" : "free",
       heldLeft: isHeld ? formatRemaining(heldUntil(s) - now) : null,
       participant: p
-        ? { name: p.name, email: p.email, phone: p.phone, registeredAt: formatTime(p.created_at) }
+        ? {
+            name: p.name,
+            email: p.email,
+            phone: p.phone,
+            platform: platformLabel(p.platform ?? null, p.platform_other ?? null),
+            handle: p.handle ?? null,
+            handleUrl: handleUrl(p.platform ?? null, p.handle ?? null),
+            registeredAt: formatTime(p.created_at),
+          }
         : null,
     });
   }
@@ -135,6 +177,15 @@ export default async function AdminPage({
   return (
     <Shell wide>
       <LiveRefresh />
+
+      {notice && (
+        <div role="alert" className="mb-6 bg-red-50 border-l-4 border-red-400 p-4 rounded-r-lg text-sm text-red-800 flex justify-between gap-4">
+          <span className="break-all">{notice}</span>
+          <a href="/admin" className="font-semibold underline shrink-0">
+            Dismiss
+          </a>
+        </div>
+      )}
 
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
@@ -194,6 +245,8 @@ export default async function AdminPage({
                   <th className="py-2 pr-4">Name</th>
                   <th className="py-2 pr-4">Email</th>
                   <th className="py-2 pr-4">Phone</th>
+                  <th className="py-2 pr-4">Came from</th>
+                  <th className="py-2 pr-4">Handle</th>
                   <th className="py-2 pr-4">Team / Spot</th>
                   <th className="py-2 pr-4">Registered</th>
                   <th className="py-2" />
@@ -208,6 +261,27 @@ export default async function AdminPage({
                       <td className="py-2 pr-4 font-medium text-gray-800">{p.name}</td>
                       <td className="py-2 pr-4 text-gray-600">{p.email}</td>
                       <td className="py-2 pr-4 text-gray-600">{p.phone}</td>
+                      <td className="py-2 pr-4 text-gray-600">
+                        {platformLabel(p.platform ?? null, p.platform_other ?? null)}
+                      </td>
+                      <td className="py-2 pr-4 text-gray-600">
+                        {p.handle ? (
+                          handleUrl(p.platform ?? null, p.handle) ? (
+                            <a
+                              href={handleUrl(p.platform ?? null, p.handle)!}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-blue-700 underline"
+                            >
+                              @{p.handle}
+                            </a>
+                          ) : (
+                            `@${p.handle}`
+                          )
+                        ) : (
+                          "—"
+                        )}
+                      </td>
                       <td className="py-2 pr-4 text-gray-600">
                         {s ? `${s.team_name} · Spot ${s.spot_number}` : "—"}
                       </td>
