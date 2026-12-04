@@ -64,6 +64,16 @@ export async function releaseHold(formData: FormData): Promise<void> {
   if (spotId) await runAdminRpc("admin_release_hold", { p_spot_id: spotId });
 }
 
+export async function freezeSpot(formData: FormData): Promise<void> {
+  const spotId = spotIdFrom(formData);
+  if (spotId) await runAdminRpc("admin_set_frozen", { p_spot_id: spotId, p_frozen: true });
+}
+
+export async function unfreezeSpot(formData: FormData): Promise<void> {
+  const spotId = spotIdFrom(formData);
+  if (spotId) await runAdminRpc("admin_set_frozen", { p_spot_id: spotId, p_frozen: false });
+}
+
 export async function resetAll(): Promise<void> {
   await runAdminRpc("admin_reset_all");
 }

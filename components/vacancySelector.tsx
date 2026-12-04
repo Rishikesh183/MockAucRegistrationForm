@@ -125,7 +125,7 @@ export default function VacancySelector({ selectedSpotId, onSelect }: Props) {
   };
 
   const availableCount = spots.filter(
-    (s) => !s.is_taken && (s.id === selectedSpotId || !isHeld(s, now))
+    (s) => !s.is_taken && !s.is_frozen && (s.id === selectedSpotId || !isHeld(s, now))
   ).length;
 
   return (
@@ -145,7 +145,7 @@ export default function VacancySelector({ selectedSpotId, onSelect }: Props) {
 
       {open && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-start sm:items-center justify-center p-4 overflow-auto">
-          <div className="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-[420px] max-h-[85vh] overflow-y-auto">
+          <div className="bg-white text-gray-900 rounded-2xl shadow-2xl p-6 w-full max-w-[420px] max-h-[85vh] overflow-y-auto">
             {/* Header */}
             <div className="mb-4 pb-3 border-b">
               <h2 className="text-2xl font-bold text-gray-800 text-center">
@@ -170,7 +170,7 @@ export default function VacancySelector({ selectedSpotId, onSelect }: Props) {
                 <span className="w-3 h-3 rounded bg-gray-100 border border-dashed border-gray-400" /> On hold
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-3 h-3 rounded bg-gray-300 border border-gray-400" /> Booked
+                <span className="w-3 h-3 rounded bg-gray-300 border border-gray-400" /> Booked / unavailable
               </span>
             </div>
 
@@ -207,14 +207,15 @@ export default function VacancySelector({ selectedSpotId, onSelect }: Props) {
             {/* Spots Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
               {spots.map((spot) => {
-                const mine = spot.id === selectedSpotId && !spot.is_taken;
+                const mine = spot.id === selectedSpotId && !spot.is_taken && !spot.is_frozen;
                 const booked = spot.is_taken;
-                const held = !mine && isHeld(spot, now);
-                const disabled = booked || held || pendingId !== null;
+                const frozen = !booked && spot.is_frozen;
+                const held = !mine && !frozen && isHeld(spot, now);
+                const disabled = booked || frozen || held || pendingId !== null;
 
                 let style = `${TEAM_COLORS[spot.team_name] ?? "bg-gray-100 border-gray-300"} hover:shadow-md hover:scale-105`;
-                if (booked) style = "bg-gray-300 text-gray-500 cursor-not-allowed border-gray-400";
-                else if (held) style = "bg-gray-100 text-gray-400 cursor-not-allowed border-dashed border-gray-400";
+                if (booked || frozen) style = "bg-gray-300 text-gray-700 cursor-not-allowed border-gray-400";
+                else if (held) style = "bg-gray-100 text-gray-600 cursor-not-allowed border-dashed border-gray-400";
                 else if (mine) style = "bg-green-100 border-green-500 ring-2 ring-green-500";
 
                 return (
@@ -231,7 +232,9 @@ export default function VacancySelector({ selectedSpotId, onSelect }: Props) {
                         ? "Holding…"
                         : booked
                           ? "Booked"
-                          : held
+                          : frozen
+                            ? "Unavailable"
+                            : held
                             ? "On hold"
                             : mine
                               ? "Your pick"

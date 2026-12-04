@@ -12,10 +12,38 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* The pages are designed light-only (white cards). Following the device's dark
+   mode turned the text near-white, so typed input was almost invisible on the
+   white fields. color-scheme also keeps native controls (select menus,
+   autofill) light. */
+:root {
+  color-scheme: light;
+}
+
+/* Form fields inherit the text colour, so give them an explicit dark one,
+   and a clearly lighter placeholder so hints don't look like typed text. */
+@layer base {
+  input,
+  select,
+  textarea {
+    color: #111827; /* gray-900 */
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: #9ca3af; /* gray-400 */
+    opacity: 1;
+  }
+
+  /* iOS Safari fades disabled controls on its own (extra opacity and a grey
+     text fill), which made booked / on-hold seats unreadable on iPhones.
+     Our classes already style disabled states, so undo the browser's fade.
+     (Utility classes like disabled:opacity-60 still win over this.) */
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  textarea:disabled {
+    opacity: 1;
+    -webkit-text-fill-color: currentColor;
   }
 }
 

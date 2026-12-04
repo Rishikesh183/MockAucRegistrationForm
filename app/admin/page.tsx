@@ -143,21 +143,23 @@ export default async function AdminPage({
   const spotById = new Map(spots.map((s) => [s.id, s]));
 
   const heldUntil = (s: Spot) => (s.held_until ? new Date(s.held_until).getTime() : 0);
+  const isFrozen = (s: Spot) => !s.is_taken && !!s.is_frozen;
   const booked = spots.filter((s) => s.is_taken).length;
-  const held = spots.filter((s) => !s.is_taken && heldUntil(s) > now).length;
-  const available = spots.length - booked - held;
+  const frozen = spots.filter(isFrozen).length;
+  const held = spots.filter((s) => !s.is_taken && !isFrozen(s) && heldUntil(s) > now).length;
+  const available = spots.length - booked - frozen - held;
 
   const teams: BoardTeam[] = [];
   for (const s of spots) {
     let group = teams.find((t) => t.team === s.team_name);
     if (!group) teams.push((group = { team: s.team_name, seats: [] }));
     const p = participantBySpot.get(s.id);
-    const isHeld = !s.is_taken && heldUntil(s) > now;
+    const isHeld = !s.is_taken && !isFrozen(s) && heldUntil(s) > now;
     group.seats.push({
       id: s.id,
       team: s.team_name,
       number: s.spot_number,
-      status: s.is_taken ? "booked" : isHeld ? "held" : "free",
+      status: s.is_taken ? "booked" : isFrozen(s) ? "frozen" : isHeld ? "held" : "free",
       heldLeft: isHeld ? formatRemaining(heldUntil(s) - now) : null,
       participant: p
         ? {
@@ -213,9 +215,10 @@ export default async function AdminPage({
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 mb-8">
         <Stat label="Booked" value={booked} className="text-green-700" />
         <Stat label="On hold" value={held} className="text-amber-600" />
+        <Stat label="Frozen" value={frozen} className="text-sky-700" />
         <Stat label="Available" value={available} className="text-blue-700" />
         <Stat label="Total seats" value={spots.length} className="text-gray-800" />
       </div>
@@ -224,7 +227,8 @@ export default async function AdminPage({
       <section className="bg-white rounded-2xl shadow-xl p-6 mb-8">
         <h2 className="text-lg font-bold text-gray-800 mb-1">Seats</h2>
         <p className="text-sm text-gray-500 mb-4">
-          Click a booked seat for the participant&apos;s details, or a free seat to add someone.
+          Click a booked seat for the participant&apos;s details. Free seats can be given to someone
+          or frozen so nobody can pick them on the form until you release them.
         </p>
         <SeatBoard teams={teams} />
       </section>
@@ -341,11 +345,12 @@ export default async function AdminPage({
       <section className="bg-white rounded-2xl shadow-xl p-6 border border-red-200">
         <h2 className="text-lg font-bold text-red-700 mb-1">Danger zone</h2>
         <p className="text-sm text-gray-600 mb-4">
-          Deletes every registration and frees all seats. Export the CSV first.
+          Deletes every registration and frees all seats (frozen seats are released too). Export
+          the CSV first.
         </p>
         <form action={resetAll}>
           <ConfirmButton
-            message="Delete ALL registrations and free every seat? This cannot be undone."
+            message="Delete ALL registrations and free every seat, including frozen ones? This cannot be undone."
             className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-semibold hover:bg-red-700"
           >
             Reset everything
@@ -358,7 +363,7 @@ export default async function AdminPage({
 
 function Shell({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
   return (
-    <div className="min-h-screen bg-linear-to-br from-blue-50 to-indigo-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-linear-to-br from-blue-50 to-indigo-100 text-gray-900 py-12 px-4 sm:px-6 lg:px-8">
       <div className={wide ? "max-w-6xl mx-auto" : "max-w-md mx-auto"}>{children}</div>
     </div>
   );

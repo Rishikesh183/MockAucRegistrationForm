@@ -6,6 +6,8 @@ export interface Spot {
   team_name: string;
   spot_number: number;
   is_taken: boolean;
+  /** Admin froze it: nobody can pick it until the admin releases it. */
+  is_frozen: boolean;
   held_until: string | null;
 }
 
@@ -118,6 +120,7 @@ export async function getMyHold(): Promise<{ spot: Spot; until: number } | null>
       team_name: row.team_name,
       spot_number: row.spot_number,
       is_taken: false,
+      is_frozen: false,
       held_until: row.expires_at,
     },
     until,

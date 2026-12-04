@@ -1,7 +1,14 @@
 "use client";
 
 import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { addParticipant, cancelBooking, releaseHold, type AddParticipantState } from "./actions";
+import {
+  addParticipant,
+  cancelBooking,
+  freezeSpot,
+  releaseHold,
+  unfreezeSpot,
+  type AddParticipantState,
+} from "./actions";
 import { ConfirmButton } from "./AdminClient";
 import { PLATFORMS, handleRequired } from "@/lib/participant";
 
@@ -11,7 +18,8 @@ export interface BoardSeat {
   id: number;
   team: string;
   number: number;
-  status: "booked" | "held" | "free";
+  /** frozen = admin blocked it; nobody can pick it on the form until released. */
+  status: "booked" | "held" | "frozen" | "free";
   heldLeft: string | null;
   participant: {
     name: string;
@@ -140,8 +148,12 @@ function AddParticipantDialog({
     if (state.ok) formRef.current?.closest("dialog")?.close();
   }, [state]);
 
+  // Frozen seats can be given to someone too (booking one unfreezes it).
   const freeTeams = teams
-    .map((t) => ({ team: t.team, seats: t.seats.filter((s) => s.status === "free") }))
+    .map((t) => ({
+      team: t.team,
+      seats: t.seats.filter((s) => s.status === "free" || s.status === "frozen"),
+    }))
     .filter((t) => t.seats.length > 0);
   const preselected = teams.flatMap((t) => t.seats).find((s) => s.id === defaultSpotId);
 
@@ -175,6 +187,7 @@ function AddParticipantDialog({
                   {t.seats.map((s) => (
                     <option key={s.id} value={s.id}>
                       {t.team} · Spot {s.number}
+                      {s.status === "frozen" ? " (frozen)" : ""}
                     </option>
                   ))}
                 </optgroup>
@@ -466,28 +479,81 @@ export function SeatBoard({ teams }: { teams: BoardTeam[] }) {
                         <div className="font-semibold text-gray-700">Spot {s.number}</div>
                         <div className="text-amber-700">On hold · {s.heldLeft} left</div>
                       </div>
-                      <form action={releaseHold}>
-                        <input type="hidden" name="spotId" value={s.id} />
-                        <ConfirmButton
-                          message={`Release the hold on ${team} spot ${s.number}?`}
-                          className="text-amber-800 underline hover:text-amber-900"
+                      <div className="flex flex-col items-end gap-1">
+                        <form action={releaseHold}>
+                          <input type="hidden" name="spotId" value={s.id} />
+                          <ConfirmButton
+                            message={`Release the hold on ${team} spot ${s.number}?`}
+                            className="text-amber-800 underline hover:text-amber-900"
+                          >
+                            Release
+                          </ConfirmButton>
+                        </form>
+                        <form action={freezeSpot}>
+                          <input type="hidden" name="spotId" value={s.id} />
+                          <ConfirmButton
+                            message={`Freeze ${team} spot ${s.number}? The person holding it right now loses it.`}
+                            className="text-sky-700 underline hover:text-sky-900"
+                          >
+                            Freeze
+                          </ConfirmButton>
+                        </form>
+                      </div>
+                    </div>
+                  );
+                }
+                if (s.status === "frozen") {
+                  return (
+                    <div
+                      key={s.id}
+                      className="rounded-lg border border-sky-400 bg-sky-50 px-3 py-2 text-xs flex items-center justify-between gap-2"
+                    >
+                      <div>
+                        <div className="font-semibold text-gray-700">Spot {s.number}</div>
+                        <div className="text-sky-700 font-medium">❄ Frozen</div>
+                      </div>
+                      <div className="flex flex-col items-end gap-1">
+                        <form action={unfreezeSpot}>
+                          <input type="hidden" name="spotId" value={s.id} />
+                          <button type="submit" className="text-sky-800 underline hover:text-sky-950">
+                            Unfreeze
+                          </button>
+                        </form>
+                        <button
+                          type="button"
+                          onClick={() => setAddId(s.id)}
+                          className="text-blue-600 underline hover:text-blue-800"
                         >
-                          Release
-                        </ConfirmButton>
-                      </form>
+                          Assign
+                        </button>
+                      </div>
                     </div>
                   );
                 }
                 return (
-                  <button
+                  <div
                     key={s.id}
-                    type="button"
-                    onClick={() => setAddId(s.id)}
-                    className="text-left rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs hover:border-blue-400 hover:bg-blue-50 transition"
+                    className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs flex items-center justify-between gap-2 hover:border-blue-400 transition"
                   >
-                    <div className="font-semibold text-gray-700">Spot {s.number}</div>
-                    <div className="text-blue-600 font-medium">+ Add participant</div>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setAddId(s.id)}
+                      className="text-left flex-1"
+                    >
+                      <div className="font-semibold text-gray-700">Spot {s.number}</div>
+                      <div className="text-blue-600 font-medium">+ Add participant</div>
+                    </button>
+                    <form action={freezeSpot}>
+                      <input type="hidden" name="spotId" value={s.id} />
+                      <button
+                        type="submit"
+                        title={`Freeze ${team} spot ${s.number} so nobody can pick it`}
+                        className="text-sky-700 underline hover:text-sky-900"
+                      >
+                        Freeze
+                      </button>
+                    </form>
+                  </div>
                 );
               })}
             </div>

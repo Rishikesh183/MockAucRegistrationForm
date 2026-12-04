@@ -18,7 +18,7 @@ export default async function RegisteredPage({
   const spotNumber = spot && /^\d{1,2}$/.test(spot) ? spot : null;
 
   return (
-    <div className="min-h-screen bg-linear-to-br from-blue-50 to-indigo-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-linear-to-br from-blue-50 to-indigo-100 text-gray-900 py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md mx-auto">
         <div className="bg-white rounded-2xl shadow-xl overflow-hidden">
           <div className="bg-linear-to-r from-blue-600 to-indigo-600 px-8 py-6">
