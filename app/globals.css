@@ -33,6 +33,18 @@
     color: #9ca3af; /* gray-400 */
     opacity: 1;
   }
+
+  /* iOS Safari fades disabled controls on its own (extra opacity and a grey
+     text fill), which made booked / on-hold seats unreadable on iPhones.
+     Our classes already style disabled states, so undo the browser's fade.
+     (Utility classes like disabled:opacity-60 still win over this.) */
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  textarea:disabled {
+    opacity: 1;
+    -webkit-text-fill-color: currentColor;
+  }
 }
 
 body {

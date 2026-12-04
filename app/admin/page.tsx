@@ -363,7 +363,7 @@ export default async function AdminPage({
 
 function Shell({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
   return (
-    <div className="min-h-screen bg-linear-to-br from-blue-50 to-indigo-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-linear-to-br from-blue-50 to-indigo-100 text-gray-900 py-12 px-4 sm:px-6 lg:px-8">
       <div className={wide ? "max-w-6xl mx-auto" : "max-w-md mx-auto"}>{children}</div>
     </div>
   );
