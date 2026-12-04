@@ -13,6 +13,7 @@ import {
   serverNow,
   type Spot,
 } from "@/lib/spots";
+import { useRouter } from "next/navigation";
 import { JSX, useEffect, useState } from "react";
 
 function formatRemaining(ms: number): string {
@@ -30,7 +31,7 @@ export default function Home(): JSX.Element {
   const [platformOther, setPlatformOther] = useState("");
   const [handle, setHandle] = useState("");
   const [agreed, setAgreed] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   // The spot this tab is holding, and when (server time, ms) the hold runs out.
@@ -143,20 +144,12 @@ export default function Home(): JSX.Element {
       return;
     }
 
-    setHold(null);
-    setSubmitted(true);
-    setErrors({});
-
-    setTimeout(() => {
-      setName("");
-      setEmail("");
-      setPhoneNumber("");
-      setPlatform("");
-      setPlatformOther("");
-      setHandle("");
-      setAgreed(false);
-      setSubmitted(false);
-    }, 3000);
+    // replace (not push): the back button shouldn't return to the filled-in form.
+    const params = new URLSearchParams({
+      team: hold.spot.team_name,
+      spot: String(hold.spot.spot_number),
+    });
+    router.replace(`/registered?${params}`);
   };
 
   return (
@@ -201,14 +194,6 @@ export default function Home(): JSX.Element {
                 </div>
               </div>
             </div>
-
-            {submitted && (
-              <div className="bg-green-50 border-l-4 border-green-400 p-4 mb-6 rounded-r-lg">
-                <p className="text-sm text-green-800 font-medium">
-                  ✓ Registration submitted successfully!
-                </p>
-              </div>
-            )}
 
             <div className="space-y-6">
               {/* Name Field */}
